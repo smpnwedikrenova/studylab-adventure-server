@@ -19,7 +19,7 @@ export default function AdminDashboard() {
   const [isSaving, setIsSaving] = useState(false);
 
   // Hardcoded admin email as requested
-  const ADMIN_EMAIL = "irfandwi.hs@gmail.com";
+  const ADMIN_EMAIL = "smpnwedikrenova@gmail.com";
 
   useEffect(() => {
     if (!loading && (!userData || userData.email !== ADMIN_EMAIL)) {
