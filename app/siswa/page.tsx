@@ -71,11 +71,13 @@ export default function SiswaDashboard() {
   const { updateProfile, buyItem } = useAuth();
 
   useEffect(() => {
-    const fetchData = async () => {
-      if (!userData?.uid) return;
+    if (!userData?.uid) return;
+
+    const unsubscribers: (() => void)[] = [];
+
+    // 1. Fetch Global Leaderboard (once on mount)
+    const fetchLeaderboard = async () => {
       try {
-        // 1. Fetch Global Leaderboard (All Siswa)
-        // Mengambil semua siswa lalu di-sort di memory untuk menghindari error missing index di Firestore
         const qLeaderboard = query(
           collection(db, "users"),
           where("role", "==", "Siswa")
@@ -86,22 +88,25 @@ export default function SiswaDashboard() {
           ...doc.data(),
         }));
 
-        // Urutkan berdasarkan XP tertinggi
         users.sort((a: any, b: any) => (b.xp || 0) - (a.xp || 0));
-
-        // Ambil top 20 untuk ditampilkan di leaderboard yang memiliki XP > 0
         const topUsers = users.filter((u: any) => (u.xp || 0) > 0).slice(0, 20);
         setGlobalLeaderboard(topUsers);
 
-        // 2. Calculate Actual Global Rank
         if (!userData.xp || userData.xp === 0) {
           setRank("-");
         } else {
           const userIndex = users.findIndex((u) => u.id === userData.uid);
           setRank(userIndex !== -1 ? `#${userIndex + 1}` : "-");
         }
+      } catch (error) {
+        console.error("Error fetching leaderboard:", error);
+      }
+    };
+    fetchLeaderboard();
 
-        // 3. Fetch Quiz History
+    // 2. Fetch Quiz History (once on mount)
+    const fetchHistory = async () => {
+      try {
         const qHistory = query(
           collection(db, "users", userData.uid, "history"),
           orderBy("completedAt", "desc"),
@@ -113,50 +118,86 @@ export default function SiswaDashboard() {
           ...doc.data(),
         }));
         setQuizHistory(historyData);
-        
-        // 4. Fetch Materials
-        const qMaterials = query(
-          collection(db, "materials"),
-          orderBy("order", "asc"),
-        );
-        const snapshotMaterials = await getDocs(qMaterials);
-        const materialsData = snapshotMaterials.docs.map(
+      } catch (error) {
+        console.error("Error fetching history:", error);
+      }
+    };
+    fetchHistory();
+
+    // 3. REAL-TIME: Listen for Materials (live updates)
+    try {
+      const qMaterials = query(
+        collection(db, "materials"),
+        orderBy("createdAt", "desc"),
+      );
+      const unsubMaterials = onSnapshot(qMaterials, (snapshot) => {
+        const materialsData = snapshot.docs.map(
           (doc) => ({ id: doc.id, ...doc.data() }) as Material,
         );
         setMaterials(materialsData);
+      });
+      unsubscribers.push(unsubMaterials);
+    } catch (error) {
+      console.error("Error listening to materials:", error);
+    }
 
-        // 5. Fetch Assignments
-        if (userData.studentClass) {
-          const qAssignments = query(
-            collection(db, "assignments"),
-            where("targetClass", "in", ["Semua Kelas", userData.studentClass]),
-            orderBy("createdAt", "desc"),
-          );
-          const snapshotAssignments = await getDocs(qAssignments);
-          const assignmentsData = snapshotAssignments.docs.map(
+    // 4. REAL-TIME: Listen for Assignments (live updates with notifications)
+    if (userData.studentClass) {
+      try {
+        const qAssignments = query(
+          collection(db, "assignments"),
+          where("targetClass", "in", ["Semua Kelas", userData.studentClass]),
+          orderBy("createdAt", "desc"),
+        );
+        const unsubAssignments = onSnapshot(qAssignments, async (snapshot) => {
+          const assignmentsData = snapshot.docs.map(
             (doc) => ({ id: doc.id, ...doc.data() }) as Assignment,
           );
           setAssignments(assignmentsData);
 
-          // 6. Fetch User Submissions
+          // Check for new assignments (show notification)
+          if (assignmentsData.length > 0) {
+            const latestAssignment = assignmentsData[0];
+            const createdAtTime = latestAssignment.createdAt?.toDate?.() || new Date(latestAssignment.createdAt);
+            const timeDiff = Date.now() - createdAtTime.getTime();
+            
+            // If created less than 5 seconds ago, it's a new assignment
+            if (timeDiff < 5000 && timeDiff >= 0) {
+              const { showNotification } = await import("@/lib/notifications");
+              showNotification(`📝 Tugas baru: ${latestAssignment.title}`, "info");
+            }
+          }
+
+          // Fetch user submissions for each assignment
           const submissions: Record<string, any> = {};
           for (const asg of assignmentsData) {
-            const subRef = doc(
-              db,
-              "assignments",
-              asg.id,
-              "submissions",
-              userData.uid,
-            );
-            const subSnap = await getDoc(subRef);
-            if (subSnap.exists()) {
-              submissions[asg.id] = subSnap.data();
+            try {
+              const subRef = doc(
+                db,
+                "assignments",
+                asg.id,
+                "submissions",
+                userData.uid,
+              );
+              const subSnap = await getDoc(subRef);
+              if (subSnap.exists()) {
+                submissions[asg.id] = subSnap.data();
+              }
+            } catch (error) {
+              console.error("Error fetching submission:", error);
             }
           }
           setUserSubmissions(submissions);
-        }
+        });
+        unsubscribers.push(unsubAssignments);
+      } catch (error) {
+        console.error("Error listening to assignments:", error);
+      }
+    }
 
-        // Fetch Quizzes (Available for all students)
+    // 5. Fetch Quizzes (once on mount)
+    const fetchQuizzes = async () => {
+      try {
         const qQuizzes = query(
           collection(db, "quizzes"),
           orderBy("createdAt", "desc"),
@@ -166,40 +207,35 @@ export default function SiswaDashboard() {
           (doc) => ({ id: doc.id, ...doc.data() })
         );
         setAvailableQuizzes(quizzesData);
-
-        // Listen for active multiplayer rooms
-        const qRooms = query(
-          collection(db, "rooms"),
-          where("status", "==", "waiting"),
-          where("mode", "==", "multiplayer")
-        );
-        const unsubscribeRooms = onSnapshot(qRooms, (snapshot) => {
-          const roomsData = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-          // Filter out rooms that are not for this student's class (if restricted)
-          const filteredRooms = roomsData.filter((room: any) => {
-            return room.targetClass === "Semua Kelas" || room.targetClass === userData?.studentClass;
-          });
-          setActiveRooms(filteredRooms);
-        });
-
-        return () => {
-          unsubscribeRooms();
-        };
       } catch (error) {
-        console.error("Error fetching data:", error);
+        console.error("Error fetching quizzes:", error);
       }
     };
+    fetchQuizzes();
 
-    const cleanup = fetchData();
+    // 6. REAL-TIME: Listen for active multiplayer rooms
+    try {
+      const qRooms = query(
+        collection(db, "rooms"),
+        where("status", "==", "waiting"),
+        where("mode", "==", "multiplayer")
+      );
+      const unsubRooms = onSnapshot(qRooms, (snapshot) => {
+        const roomsData = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+        const filteredRooms = roomsData.filter((room: any) => {
+          return room.targetClass === "Semua Kelas" || room.targetClass === userData?.studentClass;
+        });
+        setActiveRooms(filteredRooms);
+      });
+      unsubscribers.push(unsubRooms);
+    } catch (error) {
+      console.error("Error listening to rooms:", error);
+    }
+
     return () => {
-      cleanup.then((fn) => fn && fn());
+      unsubscribers.forEach((unsub) => unsub());
     };
-  }, [
-    userData?.uid,
-    userData?.xp,
-    userData?.quizzesPlayed,
-    userData?.studentClass,
-  ]);
+  }, [userData?.uid, userData?.studentClass])
 
   const xp = userData?.xp || 0;
   const quizzesPlayed = userData?.quizzesPlayed || 0;

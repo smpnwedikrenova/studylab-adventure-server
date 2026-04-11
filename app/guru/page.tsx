@@ -173,7 +173,14 @@ export default function GuruDashboard() {
     ].filter(Boolean) as string[];
 
     if (apiKeys.length === 0) {
-      alert("API Key Gemini belum dikonfigurasi. Silakan hubungi administrator.");
+      alert(
+        "❌ API Key Gemini belum dikonfigurasi.\n\n" +
+        "Solusi:\n" +
+        "1. Pastikan file .env.local sudah ada\n" +
+        "2. RESTART development server (npm run dev)\n" +
+        "3. Hard refresh browser (Ctrl+Shift+R)\n\n" +
+        "Jika masalah berlanjut, hubungi administrator."
+      );
       return;
     }
 
