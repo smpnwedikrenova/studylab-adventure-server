@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
-import { LogOut, Play, Trophy, Star, Zap, RefreshCcw, History, Users, Diamond, ShoppingBag, Home, FileText, BookOpen, X, CheckCircle, Sparkles, ChevronRight, Target, Timer, Link as LinkIcon } from "lucide-react";
+import { LogOut, Play, Trophy, Star, Zap, RefreshCcw, History, Users, Diamond, ShoppingBag, Home, FileText, BookOpen, X, CheckCircle, Sparkles, ChevronRight, Target, Timer, Link as LinkIcon, User, GraduationCap, Lock } from "lucide-react";
 import { collection, query, orderBy, getDocs, doc, updateDoc, limit, getCountFromServer, where, setDoc, getDoc, addDoc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import StudentOnboardingModal from "@/components/StudentOnboardingModal";
@@ -57,8 +57,18 @@ export default function SiswaDashboard() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [userSubmissions, setUserSubmissions] = useState<Record<string, any>>({});
 
-  const [mainTab, setMainTab] = useState<"beranda" | "kuis" | "tugas" | "materi">("beranda");
+  const [mainTab, setMainTab] = useState<"beranda" | "kuis" | "tugas" | "materi" | "profil">("beranda");
   const [berandaTab, setBerandaTab] = useState<"history" | "leaderboard" | "shop">("history");
+
+  // Profile Edit States
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editClass, setEditClass] = useState("");
+  const [editAbsen, setEditAbsen] = useState("");
+  const [editAvatarIdx, setEditAvatarIdx] = useState(0);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [buyingAvatar, setBuyingAvatar] = useState<{id: number, price: number} | null>(null);
+  const { updateProfile, buyItem } = useAuth();
 
   useEffect(() => {
     const fetchData = async () => {
@@ -255,6 +265,98 @@ export default function SiswaDashboard() {
     } catch (error) {
       console.error("Error creating AI room:", error);
       alert("Gagal membuat ruangan AI. Pastikan koneksi internet stabil.");
+    }
+  };
+
+  const handleEditProfileClick = () => {
+    setEditName(userData?.displayName || "");
+    setEditClass(userData?.studentClass || "");
+    setEditAbsen(userData?.studentAbsen || "");
+    setEditAvatarIdx(parseInt(userData?.avatar || "0"));
+    setIsEditingProfile(true);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editName || !editClass || !editAbsen) return;
+
+    setIsSavingProfile(true);
+    try {
+      await updateProfile({
+        displayName: editName,
+        studentClass: editClass,
+        studentAbsen: editAbsen,
+        avatar: `${editAvatarIdx}`
+      });
+      setIsEditingProfile(false);
+      alert("Profil berhasil diperbarui!");
+    } catch (error: any) {
+      console.error("Error updating profile:", error);
+      alert(`Gagal memperbarui profil: ${error.message}`);
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const premiumAvatars = [
+    { id: 9, price: 100 },
+    { id: 10, price: 125 },
+    { id: 11, price: 150 },
+    { id: 12, price: 175 },
+    { id: 13, price: 200 },
+    { id: 14, price: 250 },
+  ];
+
+  const handleAvatarSelect = async (idx: number) => {
+    if (idx >= 9) {
+      const isOwned = userData?.inventory?.[`avatar_${idx}`];
+      if (!isOwned) {
+        const avatar = premiumAvatars.find(a => a.id === idx);
+        if (avatar) {
+          setBuyingAvatar(avatar);
+        }
+        return;
+      }
+    }
+    
+    setEditAvatarIdx(idx);
+    
+    const sounds: Record<number, string> = {
+      0: '/dragon.mp3',
+      1: '/lion.mp3',
+      2: '/lamp.mp3',
+      3: '/ninja.mp3',
+      4: '/king.mp3',
+      5: '/ocean.mp3',
+      6: '/phoenix.mp3',
+      7: '/Jdragon.mp3',
+      8: '/piano.mp3',
+    };
+    
+    if (sounds[idx]) {
+      const audio = new Audio(sounds[idx]);
+      audio.play().catch(e => console.error("Audio play failed:", e));
+    } else if (idx >= 9) {
+      // Default sound for premium avatars if specific ones aren't available
+      const audio = new Audio('/dragon.mp3'); 
+      audio.play().catch(e => console.error("Audio play failed:", e));
+    }
+  };
+
+  const confirmBuyAvatar = async () => {
+    if (!buyingAvatar) return;
+    try {
+      await buyItem(`avatar_${buyingAvatar.id}`, buyingAvatar.price);
+      setEditAvatarIdx(buyingAvatar.id);
+      setBuyingAvatar(null);
+      // Play sound after buying
+      const audio = new Audio('/dragon.mp3'); 
+      audio.play().catch(e => console.error("Audio play failed:", e));
+    } catch (error: any) {
+      console.error("Error buying avatar:", error);
+      // We can use a simple alert for errors as it's a fallback
+      alert(error.message || "Gagal membeli avatar");
+      setBuyingAvatar(null);
     }
   };
 
@@ -1016,6 +1118,249 @@ export default function SiswaDashboard() {
         )}
       </AnimatePresence>
 
+      {/* Profil Tab */}
+      {mainTab === "profil" && (
+        <div className="w-full max-w-md md:max-w-2xl px-4 pb-24">
+          <div className="bg-white rounded-[40px] p-6 md:p-8 shadow-sm border border-brand-navy/5">
+            <div className="flex items-center gap-3 mb-6">
+              <div className="p-3 bg-brand-orange/10 text-brand-orange rounded-2xl">
+                <User className="w-6 h-6" />
+              </div>
+              <h2 className="text-2xl font-black text-brand-navy tracking-tight">
+                Profil Saya
+              </h2>
+            </div>
+
+            {isEditingProfile ? (
+              <form onSubmit={handleSaveProfile} className="space-y-6">
+                <div className="flex flex-col items-center mb-6">
+                  <div className="relative mb-4">
+                    <Avatar avatarString={`${editAvatarIdx}`} size="xl" className="border-4 border-brand-cream shadow-xl" />
+                  </div>
+                  <div className="grid grid-cols-5 gap-2 max-h-48 overflow-y-auto p-1 custom-scrollbar w-full">
+                    {/* Standard Avatars */}
+                    {Array.from({ length: 9 }).map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => handleAvatarSelect(idx)}
+                        className={`relative rounded-xl overflow-hidden aspect-square border-2 transition-all ${
+                          editAvatarIdx === idx
+                            ? "border-brand-orange scale-105 shadow-lg"
+                            : "border-transparent hover:border-brand-orange/30 hover:scale-105"
+                        }`}
+                      >
+                        <div className="absolute inset-0 bg-brand-cream/50" />
+                        <Avatar avatarString={`${idx}`} size="sm" className="absolute inset-0 m-auto" />
+                      </button>
+                    ))}
+                    
+                    {/* Premium Avatars */}
+                    <div className="col-span-5 mt-4 mb-2 flex items-center gap-2">
+                      <div className="h-px bg-brand-navy/10 flex-1"></div>
+                      <span className="text-[10px] font-black text-brand-orange uppercase tracking-widest flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" /> Premium Avatar
+                      </span>
+                      <div className="h-px bg-brand-navy/10 flex-1"></div>
+                    </div>
+                    
+                    {premiumAvatars.map((premium) => {
+                      const isOwned = userData?.inventory?.[`avatar_${premium.id}`];
+                      return (
+                        <button
+                          key={premium.id}
+                          type="button"
+                          onClick={() => handleAvatarSelect(premium.id)}
+                          className={`relative rounded-xl overflow-hidden aspect-square border-2 transition-all ${
+                            editAvatarIdx === premium.id
+                              ? "border-brand-orange scale-105 shadow-lg"
+                              : "border-transparent hover:border-brand-orange/30 hover:scale-105"
+                          }`}
+                        >
+                          <div className="absolute inset-0 bg-brand-cream/50" />
+                          <Avatar avatarString={`${premium.id}`} size="sm" className={`absolute inset-0 m-auto ${!isOwned ? 'opacity-50 grayscale' : ''}`} />
+                          {!isOwned && (
+                            <div className="absolute inset-0 flex flex-col items-center justify-center bg-brand-navy/40 backdrop-blur-[2px]">
+                              <Lock className="w-4 h-4 text-white mb-1" />
+                              <div className="flex items-center gap-0.5 text-white text-[8px] font-black bg-brand-navy/80 px-1.5 py-0.5 rounded-full">
+                                <Diamond className="w-2 h-2 fill-current text-brand-orange" />
+                                {premium.price}
+                              </div>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-2 ml-1">
+                      Nama Panggilan
+                    </label>
+                    <div className="relative">
+                      <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-brand-navy/20" />
+                      <input
+                        type="text"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className="w-full pl-12 pr-4 py-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none text-brand-navy font-bold transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-2 ml-1">
+                        Kelas
+                      </label>
+                      <div className="relative">
+                        <GraduationCap className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-brand-navy/20" />
+                        <select
+                          required
+                          value={editClass}
+                          onChange={(e) => setEditClass(e.target.value)}
+                          className="w-full pl-12 pr-4 py-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none text-brand-navy font-bold transition-all appearance-none cursor-pointer"
+                        >
+                          <option value="" disabled>Pilih Kelas</option>
+                          {["7A", "7B", "7C", "7D", "7E", "7F", "7G", "7H", 
+                            "8A", "8B", "8C", "8D", "8E", "8F", "8G", "8H", 
+                            "9A", "9B", "9C", "9D", "9E", "9F", "9G", "9H"].map(cls => (
+                            <option key={cls} value={cls}>Kelas {cls}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-2 ml-1">
+                        No. Absen
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-brand-navy/20 font-black flex items-center justify-center">#</span>
+                        <input
+                          type="number"
+                          required
+                          min="1"
+                          max="50"
+                          value={editAbsen}
+                          onChange={(e) => setEditAbsen(e.target.value)}
+                          className="w-full pl-12 pr-4 py-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none text-brand-navy font-bold transition-all"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex gap-4 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingProfile(false)}
+                    className="flex-1 py-4 rounded-2xl font-black text-brand-navy/60 bg-brand-cream hover:bg-brand-navy/10 transition-colors"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingProfile}
+                    className="flex-1 py-4 rounded-2xl font-black text-white bg-brand-orange hover:bg-brand-orange/90 transition-colors shadow-lg shadow-brand-orange/20 disabled:opacity-50"
+                  >
+                    {isSavingProfile ? "Menyimpan..." : "Simpan Profil"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-6">
+                <div className="flex flex-col items-center mb-8">
+                  <Avatar avatarString={userData.avatar} size="xl" className="border-4 border-brand-cream shadow-xl mb-4" />
+                  <h3 className="text-2xl font-black text-brand-navy">{userData.displayName}</h3>
+                  <p className="text-brand-navy/60 font-bold uppercase tracking-widest text-sm mt-1">
+                    Kelas {userData.studentClass || "-"} • Absen {userData.studentAbsen || "-"}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="bg-brand-cream/50 p-4 rounded-2xl border border-brand-navy/5 text-center">
+                    <div className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-1">Level</div>
+                    <div className="text-2xl font-black text-brand-navy">{level}</div>
+                  </div>
+                  <div className="bg-brand-cream/50 p-4 rounded-2xl border border-brand-navy/5 text-center">
+                    <div className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-1">Total XP</div>
+                    <div className="text-2xl font-black text-brand-navy">{xp}</div>
+                  </div>
+                  <div className="bg-brand-cream/50 p-4 rounded-2xl border border-brand-navy/5 text-center">
+                    <div className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-1">Kuis Selesai</div>
+                    <div className="text-2xl font-black text-brand-navy">{quizzesPlayed}</div>
+                  </div>
+                  <div className="bg-brand-cream/50 p-4 rounded-2xl border border-brand-navy/5 text-center">
+                    <div className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-1">Diamond</div>
+                    <div className="text-2xl font-black text-brand-orange flex items-center justify-center gap-1">
+                      <Diamond className="w-5 h-5 fill-current" />
+                      {userData.diamonds || 0}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={handleEditProfileClick}
+                  className="w-full py-4 rounded-2xl font-black text-white bg-brand-navy hover:bg-brand-black transition-colors shadow-lg shadow-brand-navy/20 mt-4"
+                >
+                  Edit Profil
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Buy Avatar Modal */}
+      <AnimatePresence>
+        {buyingAvatar && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-brand-navy/80 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="bg-white rounded-[40px] w-full max-w-sm p-8 text-center shadow-2xl"
+            >
+              <div className="w-24 h-24 mx-auto mb-6 relative">
+                <div className="absolute inset-0 bg-brand-orange/20 rounded-full blur-xl animate-pulse" />
+                <Avatar avatarString={`${buyingAvatar.id}`} size="lg" className="relative z-10 border-4 border-white shadow-xl mx-auto" />
+              </div>
+              <h3 className="text-2xl font-black text-brand-navy mb-2">Beli Avatar Premium?</h3>
+              <p className="text-brand-navy/60 font-medium mb-8">
+                Avatar ini sangat keren! Buka dengan menukarkan Diamond kamu.
+              </p>
+              
+              <div className="flex items-center justify-center gap-2 mb-8 p-4 bg-brand-cream/50 rounded-2xl border border-brand-navy/5">
+                <span className="text-sm font-black text-brand-navy/40 uppercase tracking-widest">Harga:</span>
+                <div className="flex items-center gap-1 text-2xl font-black text-brand-orange">
+                  <Diamond className="w-6 h-6 fill-current" />
+                  {buyingAvatar.price}
+                </div>
+              </div>
+
+              <div className="flex gap-4">
+                <button
+                  onClick={() => setBuyingAvatar(null)}
+                  className="flex-1 py-4 rounded-2xl font-black text-brand-navy/60 bg-brand-cream hover:bg-brand-navy/10 transition-colors"
+                >
+                  Batal
+                </button>
+                <button
+                  onClick={confirmBuyAvatar}
+                  className="flex-1 py-4 rounded-2xl font-black text-white bg-brand-orange hover:bg-brand-orange/90 transition-colors shadow-lg shadow-brand-orange/20"
+                >
+                  Beli Sekarang
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* Quiz Review Modal */}
       <AnimatePresence>
         {viewingHistory && (
@@ -1254,6 +1599,20 @@ export default function SiswaDashboard() {
           />
           <span className="text-[10px] font-black uppercase tracking-widest">
             Materi
+          </span>
+        </button>
+        <button
+          onClick={() => {
+            setMainTab("profil");
+            handleEditProfileClick();
+          }}
+          className={`flex flex-col items-center gap-1 transition-colors ${mainTab === "profil" ? "text-brand-orange" : "text-brand-navy/40 hover:text-brand-navy/60"}`}
+        >
+          <User
+            className={`w-6 h-6 ${mainTab === "profil" ? "fill-current" : ""}`}
+          />
+          <span className="text-[10px] font-black uppercase tracking-widest">
+            Profil
           </span>
         </button>
       </nav>

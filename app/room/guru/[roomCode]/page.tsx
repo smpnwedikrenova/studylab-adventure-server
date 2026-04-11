@@ -135,8 +135,12 @@ export default function GuruRoom() {
                       </div>
                       <div className="text-right">
                         <div className="text-xl font-black text-brand-orange leading-none mb-1">{entry.score} <span className="text-[10px] uppercase tracking-widest text-brand-navy/40">XP</span></div>
-                        <div className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest">
+                        <div className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-2">
                           {entry.progress} / {entry.totalQuestions} Soal
+                        </div>
+                        <div className="flex justify-end gap-1.5">
+                          <span className="text-[9px] font-bold text-emerald-500 uppercase tracking-widest bg-emerald-50 px-1.5 py-0.5 rounded">Benar: {entry.correctCount || 0}</span>
+                          <span className="text-[9px] font-bold text-red-500 uppercase tracking-widest bg-red-50 px-1.5 py-0.5 rounded">Salah: {entry.incorrectCount || 0}</span>
                         </div>
                       </div>
                     </div>

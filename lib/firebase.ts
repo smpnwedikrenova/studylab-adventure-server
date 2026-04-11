@@ -3,12 +3,13 @@ import { getAuth, GoogleAuthProvider } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyDVgNakWOIt6KVTaZ6PMh3XwAxOHG5uE-U",
-  authDomain: "studylab-krenova.firebaseapp.com",
-  projectId: "studylab-krenova",
-  storageBucket: "studylab-krenova.firebasestorage.app",
-  messagingSenderId: "1061389914326",
-  appId: "1:1061389914326:web:a983c9f94a82136f08f977"
+  apiKey: "AIzaSyC_vfjB_2Z5W7oZ1ifdpX0mbe4AMmODvoI",
+  authDomain: "adventure-server.firebaseapp.com",
+  projectId: "adventure-server",
+  storageBucket: "adventure-server.firebasestorage.app",
+  messagingSenderId: "243726350615",
+  appId: "1:243726350615:web:5cee7405af0d86a8679f52",
+  measurementId: "G-KY8H7GBE06"
 };
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();

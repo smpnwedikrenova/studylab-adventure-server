@@ -3,36 +3,35 @@
 import { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { motion, AnimatePresence } from "motion/react";
-import { User, GraduationCap, Check, Sparkles, Palette, Smile, Crown } from "lucide-react";
-import Avatar, { BASES, FACES, HATS } from "./Avatar";
+import { User, GraduationCap, Check, Sparkles } from "lucide-react";
+import Avatar from "./Avatar";
 
 export default function StudentOnboardingModal() {
   const { userData, updateProfile } = useAuth();
   const [name, setName] = useState(userData?.displayName || "");
   const [studentClass, setStudentClass] = useState("");
+  const [studentAbsen, setStudentAbsen] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   
   // Character Creator State
-  const [baseIdx, setBaseIdx] = useState(0);
-  const [faceIdx, setFaceIdx] = useState(0);
-  const [hatIdx, setHatIdx] = useState(0);
-  const [activeTab, setActiveTab] = useState<"base" | "face" | "hat">("base");
+  const [avatarIdx, setAvatarIdx] = useState(0);
 
   // If profile is already completed, don't show
   if (userData?.profileCompleted) return null;
 
-  const avatarString = `${baseIdx}:${faceIdx}:${hatIdx}`;
+  const avatarString = `${avatarIdx}`;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !studentClass) return;
+    if (!name || !studentClass || !studentAbsen) return;
 
     setIsSubmitting(true);
     try {
       await updateProfile({
         displayName: name,
         avatar: avatarString,
-        studentClass: studentClass
+        studentClass: studentClass,
+        studentAbsen: studentAbsen
       });
     } catch (error) {
       console.error("Error updating profile:", error);
@@ -61,15 +60,15 @@ export default function StudentOnboardingModal() {
               <Avatar avatarString={avatarString} size="xl" className="relative z-10 border-4 border-white shadow-2xl" />
             </div>
             
-            <h2 className="text-2xl font-black text-white tracking-tight mb-2">Karaktermu</h2>
-            <p className="text-white/60 text-xs font-medium">Tunjukkan gayamu di papan peringkat!</p>
+            <h2 className="text-2xl font-black text-white tracking-tight mb-2">Pilih Avatar</h2>
+            <p className="text-white/60 text-xs font-medium">Pilih karakter andalanmu!</p>
           </div>
 
           {/* Right Side: Controls */}
           <div className="flex-1 p-8 md:p-10 flex flex-col h-[80vh] md:h-auto overflow-y-auto">
             <form onSubmit={handleSubmit} className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="md:col-span-1">
                   <label className="block text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-2 ml-1">
                     Nama Panggilan
                   </label>
@@ -107,75 +106,82 @@ export default function StudentOnboardingModal() {
                     </select>
                   </div>
                 </div>
-              </div>
 
-              {/* Character Creator Tabs */}
-              <div className="bg-brand-cream/30 p-1 rounded-2xl flex gap-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("base")}
-                  className={`flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === "base" ? "bg-white text-brand-orange shadow-sm" : "text-brand-navy/40 hover:text-brand-navy"}`}
-                >
-                  <Palette className="w-4 h-4" /> Warna
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("face")}
-                  className={`flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === "face" ? "bg-white text-brand-orange shadow-sm" : "text-brand-navy/40 hover:text-brand-navy"}`}
-                >
-                  <Smile className="w-4 h-4" /> Wajah
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("hat")}
-                  className={`flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === "hat" ? "bg-white text-brand-orange shadow-sm" : "text-brand-navy/40 hover:text-brand-navy"}`}
-                >
-                  <Crown className="w-4 h-4" /> Aksesoris
-                </button>
+                <div>
+                  <label className="block text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-2 ml-1">
+                    No. Absen
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-brand-navy/20 font-black flex items-center justify-center">#</span>
+                    <input
+                      type="number"
+                      required
+                      min="1"
+                      max="50"
+                      value={studentAbsen}
+                      onChange={(e) => setStudentAbsen(e.target.value)}
+                      placeholder="Misal: 12"
+                      className="w-full pl-12 pr-4 py-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none text-brand-navy font-bold transition-all"
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Options Grid */}
-              <div className="h-48 overflow-y-auto pr-2 custom-scrollbar">
-                {activeTab === "base" && (
-                  <div className="grid grid-cols-5 gap-3">
-                    {BASES.map((color, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setBaseIdx(idx)}
-                        className={`aspect-square rounded-xl transition-all hover:scale-110 active:scale-95 border-4 ${color} ${baseIdx === idx ? "border-brand-orange shadow-lg" : "border-transparent"}`}
-                      />
-                    ))}
-                  </div>
-                )}
-                {activeTab === "face" && (
-                  <div className="grid grid-cols-6 gap-2">
-                    {FACES.map((face, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setFaceIdx(idx)}
-                        className={`text-2xl aspect-square flex items-center justify-center rounded-xl transition-all hover:scale-110 active:scale-95 ${faceIdx === idx ? "bg-brand-orange/10 border-2 border-brand-orange shadow-sm" : "bg-brand-cream/50 hover:bg-brand-cream"}`}
-                      >
-                        {face}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {activeTab === "hat" && (
-                  <div className="grid grid-cols-6 gap-2">
-                    {HATS.map((hat, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setHatIdx(idx)}
-                        className={`text-2xl aspect-square flex items-center justify-center rounded-xl transition-all hover:scale-110 active:scale-95 ${hatIdx === idx ? "bg-brand-orange/10 border-2 border-brand-orange shadow-sm" : "bg-brand-cream/50 hover:bg-brand-cream"}`}
-                      >
-                        {hat || "❌"}
-                      </button>
-                    ))}
-                  </div>
-                )}
+              <div>
+                <label className="block text-[10px] font-black text-brand-navy/40 uppercase tracking-widest mb-2 ml-1">
+                  Pilih Avatar
+                </label>
+                <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto p-1 custom-scrollbar">
+                  {Array.from({ length: 9 }).map((_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        setAvatarIdx(idx);
+                        if (idx === 0) {
+                          const audio = new Audio('/dragon.mp3');
+                          audio.play().catch(e => console.error("Audio play failed:", e));
+                        }
+                        if (idx === 1) {
+                          const audio = new Audio('/lion.mp3');
+                          audio.play().catch(e => console.error("Audio play failed:", e));
+                        }
+                        if (idx === 2) {
+                          const audio = new Audio('/lamp.mp3');
+                          audio.play().catch(e => console.error("Audio play failed:", e));
+                        }
+                        if (idx === 3) {
+                          const audio = new Audio('/ninja.mp3');
+                          audio.play().catch(e => console.error("Audio play failed:", e));
+                        }
+                        if (idx === 4) {
+                          const audio = new Audio('/king.mp3');
+                          audio.play().catch(e => console.error("Audio play failed:", e));
+                        }
+                        if (idx === 5) {
+                          const audio = new Audio('/ocean.mp3');
+                          audio.play().catch(e => console.error("Audio play failed:", e));
+                        }
+                        if (idx === 6) {
+                          const audio = new Audio('/phoenix.mp3');
+                          audio.play().catch(e => console.error("Audio play failed:", e));
+                        }
+                        if (idx === 7) {
+                          const audio = new Audio('/Jdragon.mp3');
+                          audio.play().catch(e => console.error("Audio play failed:", e));
+                        }
+                        if (idx === 8) {
+                          const audio = new Audio('/piano.mp3');
+                          audio.play().catch(e => console.error("Audio play failed:", e));
+                        }
+                      }}
+                      className={`relative aspect-square rounded-2xl transition-all hover:scale-105 active:scale-95 border-4 ${avatarIdx === idx ? "border-brand-orange shadow-lg scale-105" : "border-transparent opacity-70 hover:opacity-100"}`}
+                    >
+                      <Avatar avatarString={`${idx}`} size="md" className="w-full h-full rounded-xl" />
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <button

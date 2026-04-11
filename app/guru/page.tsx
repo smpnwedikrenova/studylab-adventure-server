@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { collection, addDoc, query, where, getDocs, orderBy, deleteDoc, doc, limit, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { Plus, Play, History, LogOut, Sparkles, BookOpen, Trash2, X, Eye, Trophy, Search, Filter, Users } from "lucide-react";
+import { Plus, Play, History, LogOut, Sparkles, BookOpen, Trash2, X, Eye, Trophy, Search, Filter, Users, Home, FileText, Link as LinkIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { GoogleGenAI, Type } from "@google/genai";
 import Avatar from "@/components/Avatar";
@@ -42,10 +42,31 @@ export default function GuruDashboard() {
   const [viewingRoom, setViewingRoom] = useState<Room | null>(null);
   const [roomLeaderboard, setRoomLeaderboard] = useState<any[]>([]);
 
+  const [mainTab, setMainTab] = useState<"beranda" | "kuis" | "tugas" | "materi">("beranda");
+  const [globalLeaderboard, setGlobalLeaderboard] = useState<any[]>([]);
+  
+  // Tugas states
+  const [assignments, setAssignments] = useState<any[]>([]);
+  const [newAssignment, setNewAssignment] = useState({ title: "", description: "", targetClass: "", deadline: "" });
+  const [isCreatingAssignment, setIsCreatingAssignment] = useState(false);
+
+  // Materi states
+  const [materials, setMaterials] = useState<any[]>([]);
+  const [newMaterial, setNewMaterial] = useState({ title: "", description: "", content: "", link: "", type: "text" });
+  const [isCreatingMaterial, setIsCreatingMaterial] = useState(false);
+
+  // Manual Quiz states
+  const [quizCreationMode, setQuizCreationMode] = useState<"ai" | "manual">("ai");
+  const [manualQuizTitle, setManualQuizTitle] = useState("");
+  const [manualQuizType, setManualQuizType] = useState<"multiple_choice" | "true_false" | "duck_hunt" | "hidden_word">("multiple_choice");
+  const [manualHiddenWord, setManualHiddenWord] = useState("");
+  const [manualQuestions, setManualQuestions] = useState<any[]>([
+    { question: "", options: ["", "", "", ""], correctAnswerIndex: 0 }
+  ]);
+  const [isSavingManual, setIsSavingManual] = useState(false);
+
   useEffect(() => {
     if (!viewingRoom) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setRoomLeaderboard([]);
       return;
     }
 
@@ -83,16 +104,61 @@ export default function GuruDashboard() {
     }
   }, [userData]);
 
+  const fetchGlobalLeaderboard = useCallback(async () => {
+    try {
+      const qLeaderboard = query(
+        collection(db, "users"),
+        where("role", "==", "Siswa")
+      );
+      const snapshotLeaderboard = await getDocs(qLeaderboard);
+      let users = snapshotLeaderboard.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      }));
+
+      // Urutkan berdasarkan XP tertinggi
+      users.sort((a: any, b: any) => (b.xp || 0) - (a.xp || 0));
+
+      // Ambil top 10 untuk ditampilkan di leaderboard
+      const topUsers = users.filter((u: any) => (u.xp || 0) > 0).slice(0, 10);
+      setGlobalLeaderboard(topUsers);
+    } catch (error) {
+      console.error("Error fetching leaderboard:", error);
+    }
+  }, []);
+
+  const fetchAssignments = useCallback(async () => {
+    if (!userData?.uid) return;
+    try {
+      const q = query(collection(db, "assignments"), where("guruId", "==", userData.uid), orderBy("createdAt", "desc"));
+      const snapshot = await getDocs(q);
+      setAssignments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    } catch (error) {
+      console.error("Error fetching assignments:", error);
+    }
+  }, [userData]);
+
+  const fetchMaterials = useCallback(async () => {
+    if (!userData?.uid) return;
+    try {
+      const q = query(collection(db, "materials"), where("guruId", "==", userData.uid), orderBy("createdAt", "desc"));
+      const snapshot = await getDocs(q);
+      setMaterials(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    } catch (error) {
+      console.error("Error fetching materials:", error);
+    }
+  }, [userData]);
+
   useEffect(() => {
     const loadData = async () => {
       if (userData?.uid) {
         setIsLoading(true);
-        await Promise.all([fetchQuizzes(), fetchRooms()]);
+        await Promise.all([fetchQuizzes(), fetchRooms(), fetchGlobalLeaderboard(), fetchAssignments(), fetchMaterials()]);
         setIsLoading(false);
       }
     };
     loadData();
-  }, [userData, fetchQuizzes, fetchRooms]);
+  }, [userData, fetchQuizzes, fetchRooms, fetchGlobalLeaderboard, fetchAssignments, fetchMaterials]);
 
   const generateQuizWithAI = async () => {
     if (!topic || !userData?.subject) return;
@@ -270,6 +336,129 @@ export default function GuruDashboard() {
     }
   };
 
+  const createAssignment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userData?.uid || !newAssignment.title || !newAssignment.targetClass) return;
+    
+    setIsCreatingAssignment(true);
+    try {
+      await addDoc(collection(db, "assignments"), {
+        guruId: userData.uid,
+        subject: userData.subject,
+        title: newAssignment.title,
+        description: newAssignment.description,
+        targetClass: newAssignment.targetClass,
+        deadline: newAssignment.deadline ? new Date(newAssignment.deadline) : null,
+        createdAt: new Date()
+      });
+      setNewAssignment({ title: "", description: "", targetClass: "", deadline: "" });
+      await fetchAssignments();
+      alert("Tugas berhasil dibuat!");
+    } catch (error: any) {
+      console.error("Error creating assignment:", error);
+      alert(`Gagal membuat tugas: ${error.message}`);
+    } finally {
+      setIsCreatingAssignment(false);
+    }
+  };
+
+  const createMaterial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userData?.uid || !newMaterial.title) return;
+    
+    setIsCreatingMaterial(true);
+    try {
+      await addDoc(collection(db, "materials"), {
+        guruId: userData.uid,
+        subject: userData.subject,
+        title: newMaterial.title,
+        description: newMaterial.description,
+        content: newMaterial.type === "text" ? newMaterial.content : "",
+        fileUrl: newMaterial.type === "link" ? newMaterial.link : "",
+        type: newMaterial.type,
+        createdAt: new Date()
+      });
+      setNewMaterial({ title: "", description: "", content: "", link: "", type: "text" });
+      await fetchMaterials();
+      alert("Materi berhasil ditambahkan!");
+    } catch (error: any) {
+      console.error("Error creating material:", error);
+      alert(`Gagal menambahkan materi: ${error.message}`);
+    } finally {
+      setIsCreatingMaterial(false);
+    }
+  };
+
+  const addManualQuestion = () => {
+    if (manualQuizType === "true_false") {
+      setManualQuestions([...manualQuestions, { question: "", options: ["Benar", "Salah"], correctAnswerIndex: 0 }]);
+    } else {
+      setManualQuestions([...manualQuestions, { question: "", options: ["", "", "", ""], correctAnswerIndex: 0 }]);
+    }
+  };
+
+  const removeManualQuestion = (index: number) => {
+    setManualQuestions(manualQuestions.filter((_, i) => i !== index));
+  };
+
+  const updateManualQuestion = (index: number, field: string, value: any) => {
+    const newQs = [...manualQuestions];
+    newQs[index][field] = value;
+    setManualQuestions(newQs);
+  };
+
+  const updateManualOption = (qIndex: number, optIndex: number, value: string) => {
+    const newQs = [...manualQuestions];
+    newQs[qIndex].options[optIndex] = value;
+    setManualQuestions(newQs);
+  };
+
+  const saveManualQuiz = async () => {
+    if (!userData?.uid || !manualQuizTitle || manualQuestions.length === 0) return;
+    
+    // Validation
+    for (const q of manualQuestions) {
+      if (!q.question) {
+        alert("Semua pertanyaan harus diisi.");
+        return;
+      }
+      for (const opt of q.options) {
+        if (!opt) {
+          alert("Semua pilihan jawaban harus diisi.");
+          return;
+        }
+      }
+    }
+
+    setIsSavingManual(true);
+    try {
+      const quizData: any = {
+        guruId: userData.uid,
+        subject: userData.subject,
+        title: manualQuizTitle,
+        quizType: manualQuizType,
+        questions: manualQuestions,
+        createdAt: new Date()
+      };
+      if (manualQuizType === "hidden_word" && manualHiddenWord) {
+        quizData.hiddenWord = manualHiddenWord;
+      }
+      await addDoc(collection(db, "quizzes"), quizData);
+      await fetchQuizzes();
+      
+      // Reset form
+      setManualQuizTitle("");
+      setManualHiddenWord("");
+      setManualQuestions([{ question: "", options: ["", "", "", ""], correctAnswerIndex: 0 }]);
+      alert("Kuis manual berhasil disimpan!");
+    } catch (error: any) {
+      console.error("Error saving manual quiz:", error);
+      alert(`Gagal menyimpan kuis: ${error.message}`);
+    } finally {
+      setIsSavingManual(false);
+    }
+  };
+
   if (!userData) return null;
 
   if (isLoading) {
@@ -282,7 +471,7 @@ export default function GuruDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-brand-cream flex flex-col items-center">
+    <div className="min-h-screen bg-brand-cream flex flex-col items-center pb-24">
       <div className="w-full max-w-md md:max-w-4xl px-4 py-6 md:py-10">
         <header className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 bg-white p-6 md:p-8 rounded-[32px] shadow-sm gap-4 border border-brand-navy/5">
           <div className="flex items-center gap-4">
@@ -300,149 +489,45 @@ export default function GuruDashboard() {
           </button>
         </header>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="md:col-span-2 space-y-6">
-            {/* AI Quiz Generator */}
-            <section className="bg-white p-6 md:p-8 rounded-[40px] shadow-sm border border-brand-navy/5 relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-brand-orange/5 blur-3xl rounded-full -mr-16 -mt-16 group-hover:bg-brand-orange/10 transition-colors" />
-              
-              <div className="flex items-center gap-4 mb-6 md:mb-8">
-                <div className="p-3 md:p-4 bg-brand-orange text-white rounded-2xl shadow-lg shadow-brand-orange/20">
-                  <Sparkles className="w-5 h-5 md:w-6 md:h-6" />
-                </div>
-                <div>
-                  <h2 className="text-xl md:text-2xl font-black text-brand-navy tracking-tight">Buat Kuis AI</h2>
-                  <p className="text-brand-navy/60 text-xs md:text-sm font-medium">Gunakan AI untuk membuat kuis instan</p>
-                </div>
-              </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 mb-6">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Topik Pembelajaran</label>
-                  <input 
-                    type="text" 
-                    value={topic}
-                    onChange={(e) => setTopic(e.target.value)}
-                    placeholder="misal: Fotosintesis..."
-                    className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Jumlah Soal</label>
-                  <input 
-                    type="number" 
-                    min="1" 
-                    max="20"
-                    value={numQuestions}
-                    onChange={(e) => setNumQuestions(parseInt(e.target.value))}
-                    className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Mode Permainan</label>
-                  <select 
-                    value={quizType}
-                    onChange={(e) => setQuizType(e.target.value as "multiple_choice" | "true_false" | "duck_hunt" | "hidden_word")}
-                    className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm cursor-pointer appearance-none"
-                  >
-                    <option value="multiple_choice">Pilihan Ganda (Classic)</option>
-                    <option value="true_false">Benar / Salah (Buzzer)</option>
-                    <option value="duck_hunt">Berburu Bebek (Duck Hunt)</option>
-                    <option value="hidden_word">Tebak Kata Tersembunyi</option>
-                  </select>
-                </div>
-              </div>
-              
-              <button 
-                onClick={generateQuizWithAI}
-                disabled={isGenerating || !topic}
-                className="w-full bg-brand-navy text-white font-black text-base md:text-lg py-4 md:py-5 rounded-2xl hover:bg-brand-black hover:shadow-xl hover:shadow-brand-navy/20 transition-all disabled:opacity-50 flex justify-center items-center gap-3 active:scale-[0.98]"
-              >
-                {isGenerating ? (
-                  <>
-                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    Meracik Soal...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-5 h-5 md:w-6 md:h-6" />
-                    Buat Kuis Sekarang
-                  </>
-                )}
-              </button>
-            </section>
-
-            {/* My Quizzes */}
+        {mainTab === "beranda" && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Global Leaderboard */}
             <section className="bg-white p-6 md:p-8 rounded-[40px] shadow-sm border border-brand-navy/5">
-              <div className="flex items-center justify-between mb-6 md:mb-8">
-                <h2 className="text-xl md:text-2xl font-black text-brand-navy flex items-center gap-3 tracking-tight">
-                  <BookOpen className="w-6 h-6 md:w-7 md:h-7 text-brand-orange" />
-                  Koleksi Kuis
-                </h2>
-                <span className="bg-brand-cream text-brand-navy/60 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest">{quizzes.length} Kuis</span>
+              <div className="flex items-center gap-3 mb-6">
+                <Trophy className="w-6 h-6 md:w-7 md:h-7 text-brand-orange" />
+                <h2 className="text-xl md:text-2xl font-black text-brand-navy tracking-tight">Peringkat Global (Top 10)</h2>
               </div>
-
-              {quizzes.length === 0 ? (
-                <div className="text-center py-12 md:py-16 bg-brand-cream/30 rounded-[32px] border-2 border-dashed border-brand-navy/10">
-                  <BookOpen className="w-10 h-10 md:w-12 md:h-12 text-brand-navy/20 mx-auto mb-4" />
-                  <p className="text-brand-navy/40 text-sm font-bold">Belum ada kuis. Mulai dengan AI!</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {quizzes.map(quiz => (
-                    <div key={quiz.id} className="group p-5 md:p-6 bg-white border-2 border-brand-navy/5 rounded-3xl hover:border-brand-orange hover:shadow-xl hover:shadow-brand-orange/5 transition-all relative">
-                        <button 
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteQuiz(quiz.id);
-                          }}
-                          className={`absolute top-4 right-4 p-2 rounded-xl transition-all z-20 ${
-                            deletingQuizId === quiz.id 
-                              ? "bg-red-500 text-white shadow-lg shadow-red-500/20 scale-110" 
-                              : "text-brand-navy/10 hover:text-red-500"
-                          }`}
-                          title={deletingQuizId === quiz.id ? "Klik lagi untuk konfirmasi" : "Hapus Kuis"}
-                        >
-                          {deletingQuizId === quiz.id ? (
-                            <span className="text-[8px] font-black uppercase px-1">Yakin?</span>
-                          ) : (
-                            <Trash2 className="w-4 h-4" />
-                          )}
-                        </button>
-                      <div className="mb-4 md:mb-6">
-                        <h3 className="font-black text-lg md:text-xl text-brand-navy mb-1 group-hover:text-brand-orange transition-colors line-clamp-1">{quiz.title}</h3>
-                        <p className="text-[10px] text-brand-navy/40 font-black uppercase tracking-widest mb-1">
-                          {quiz.questions.length} Pertanyaan • {quiz.quizType === "true_false" ? "Benar/Salah" : quiz.quizType === "duck_hunt" ? "Duck Hunt" : quiz.quizType === "hidden_word" ? "Kata Tersembunyi" : "Pilihan Ganda"}
-                        </p>
-                        {quiz.quizType === "hidden_word" && quiz.hiddenWord && (
-                          <p className="text-[10px] text-brand-orange font-black uppercase tracking-widest">
-                            Kata: {quiz.hiddenWord}
-                          </p>
-                        )}
+              <div className="space-y-3">
+                {globalLeaderboard.length === 0 ? (
+                  <p className="text-brand-navy/40 text-center py-8 text-sm font-bold">Belum ada data peringkat.</p>
+                ) : (
+                  globalLeaderboard.map((user, idx) => (
+                    <div key={user.id} className="p-4 bg-brand-cream/50 rounded-2xl flex justify-between items-center border border-transparent hover:border-brand-orange/20 transition-all">
+                      <div className="flex items-center gap-4">
+                        <span className={`w-8 h-8 flex items-center justify-center rounded-xl font-black text-xs ${idx === 0 ? "bg-yellow-400 text-white" : idx === 1 ? "bg-slate-300 text-white" : idx === 2 ? "bg-amber-600 text-white" : "bg-brand-navy/5 text-brand-navy/40"}`}>
+                          {idx + 1}
+                        </span>
+                        <Avatar avatarString={user.avatar} size="sm" />
+                        <div>
+                          <h3 className="font-black text-sm text-brand-navy">{user.displayName}</h3>
+                          <p className="text-[10px] font-black uppercase tracking-widest text-brand-navy/40">{user.studentClass || "Siswa"}</p>
+                        </div>
                       </div>
-                      <div className="flex flex-col gap-2">
-                        <button 
-                          onClick={() => setViewingQuiz(quiz)}
-                          className="w-full bg-brand-orange text-white py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 hover:bg-brand-orange/90 transition-colors shadow-lg shadow-brand-orange/20 active:scale-95"
-                        >
-                          <Eye className="w-4 h-4" />
-                          Lihat Soal
-                        </button>
+                      <div className="text-right">
+                        <div className="text-lg font-black text-brand-navy">{user.xp || 0}</div>
+                        <div className="text-[8px] font-black uppercase tracking-widest text-brand-navy/40">Total XP</div>
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
+                  ))
+                )}
+              </div>
             </section>
-          </div>
 
-          {/* Room History & Student Ranking */}
-          <div className="space-y-6">
+            {/* Room History */}
             <section className="bg-white p-6 md:p-8 rounded-[40px] shadow-sm border border-brand-navy/5">
               <h2 className="text-xl md:text-2xl font-black text-brand-navy mb-6 md:mb-8 flex items-center gap-3 tracking-tight">
                 <History className="w-6 h-6 md:w-7 md:h-7 text-brand-orange" />
-                Ruangan
+                Riwayat Ruangan Kuis
               </h2>
               {rooms.length === 0 ? (
                 <p className="text-brand-navy/40 text-center py-8 text-sm font-bold">Belum ada ruangan.</p>
@@ -499,7 +584,558 @@ export default function GuruDashboard() {
               )}
             </section>
           </div>
-        </div>
+        )}
+
+        {mainTab === "kuis" && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Quiz Generator */}
+            <section className="bg-white p-6 md:p-8 rounded-[40px] shadow-sm border border-brand-navy/5 relative overflow-hidden group">
+              <div className="absolute top-0 right-0 w-32 h-32 bg-brand-orange/5 blur-3xl rounded-full -mr-16 -mt-16 group-hover:bg-brand-orange/10 transition-colors" />
+              
+              <div className="flex gap-2 mb-6 bg-brand-cream/50 p-1 rounded-2xl relative z-10">
+                <button 
+                  onClick={() => setQuizCreationMode("ai")}
+                  className={`flex-1 py-3 rounded-xl font-black text-xs uppercase tracking-widest transition-all ${quizCreationMode === "ai" ? "bg-brand-orange text-white shadow-md" : "text-brand-navy/40 hover:text-brand-navy"}`}
+                >
+                  AI Generator
+                </button>
+                <button 
+                  onClick={() => setQuizCreationMode("manual")}
+                  className={`flex-1 py-3 rounded-xl font-black text-xs uppercase tracking-widest transition-all ${quizCreationMode === "manual" ? "bg-brand-orange text-white shadow-md" : "text-brand-navy/40 hover:text-brand-navy"}`}
+                >
+                  Buat Manual
+                </button>
+              </div>
+
+              {quizCreationMode === "ai" ? (
+                <>
+                  <div className="flex items-center gap-4 mb-6 md:mb-8 relative z-10">
+                    <div className="p-3 md:p-4 bg-brand-orange text-white rounded-2xl shadow-lg shadow-brand-orange/20">
+                      <Sparkles className="w-5 h-5 md:w-6 md:h-6" />
+                    </div>
+                    <div>
+                      <h2 className="text-xl md:text-2xl font-black text-brand-navy tracking-tight">Buat Kuis AI</h2>
+                      <p className="text-brand-navy/60 text-xs md:text-sm font-medium">Gunakan AI untuk membuat kuis instan</p>
+                    </div>
+                  </div>
+                  
+                  <div className="space-y-4 mb-6 relative z-10">
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Topik Pembelajaran</label>
+                      <input 
+                        type="text" 
+                        value={topic}
+                        onChange={(e) => setTopic(e.target.value)}
+                        placeholder="misal: Fotosintesis..."
+                        className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Jumlah Soal</label>
+                        <input 
+                          type="number" 
+                          min="1" 
+                          max="20"
+                          value={numQuestions}
+                          onChange={(e) => setNumQuestions(parseInt(e.target.value))}
+                          className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Mode Permainan</label>
+                        <select 
+                          value={quizType}
+                          onChange={(e) => setQuizType(e.target.value as "multiple_choice" | "true_false" | "duck_hunt" | "hidden_word")}
+                          className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm cursor-pointer appearance-none"
+                        >
+                          <option value="multiple_choice">Pilihan Ganda</option>
+                          <option value="true_false">Benar / Salah</option>
+                          <option value="duck_hunt">Duck Hunt</option>
+                          <option value="hidden_word">Tebak Kata</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <button 
+                    onClick={generateQuizWithAI}
+                    disabled={isGenerating || !topic}
+                    className="relative z-10 w-full bg-brand-navy text-white font-black text-base md:text-lg py-4 md:py-5 rounded-2xl hover:bg-brand-black hover:shadow-xl hover:shadow-brand-navy/20 transition-all disabled:opacity-50 flex justify-center items-center gap-3 active:scale-[0.98]"
+                  >
+                    {isGenerating ? (
+                      <>
+                        <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        Meracik Soal...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-5 h-5 md:w-6 md:h-6" />
+                        Buat Kuis Sekarang
+                      </>
+                    )}
+                  </button>
+                </>
+              ) : (
+                <div className="space-y-6 relative z-10">
+                  <div className="flex items-center gap-4 mb-6 md:mb-8">
+                    <div className="p-3 md:p-4 bg-brand-navy text-white rounded-2xl shadow-lg shadow-brand-navy/20">
+                      <Plus className="w-5 h-5 md:w-6 md:h-6" />
+                    </div>
+                    <div>
+                      <h2 className="text-xl md:text-2xl font-black text-brand-navy tracking-tight">Buat Kuis Manual</h2>
+                      <p className="text-brand-navy/60 text-xs md:text-sm font-medium">Tulis soal kuis Anda sendiri</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Judul Kuis</label>
+                      <input 
+                        type="text" 
+                        value={manualQuizTitle}
+                        onChange={(e) => setManualQuizTitle(e.target.value)}
+                        placeholder="misal: Ulangan Harian Bab 1"
+                        className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Mode Permainan</label>
+                      <select 
+                        value={manualQuizType}
+                        onChange={(e) => {
+                          const type = e.target.value as any;
+                          setManualQuizType(type);
+                          if (type === "true_false") {
+                            setManualQuestions(manualQuestions.map(q => ({...q, options: ["Benar", "Salah"], correctAnswerIndex: 0})));
+                          } else {
+                            setManualQuestions(manualQuestions.map(q => ({...q, options: ["", "", "", ""], correctAnswerIndex: 0})));
+                          }
+                        }}
+                        className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm cursor-pointer appearance-none"
+                      >
+                        <option value="multiple_choice">Pilihan Ganda</option>
+                        <option value="true_false">Benar / Salah</option>
+                        <option value="duck_hunt">Duck Hunt</option>
+                        <option value="hidden_word">Tebak Kata</option>
+                      </select>
+                    </div>
+                    {manualQuizType === "hidden_word" && (
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Kata Tersembunyi (5-10 huruf)</label>
+                        <input 
+                          type="text" 
+                          value={manualHiddenWord}
+                          onChange={(e) => setManualHiddenWord(e.target.value.toUpperCase())}
+                          placeholder="misal: BINTANG"
+                          className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm uppercase"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-4">
+                    <h3 className="font-black text-brand-navy text-lg">Daftar Pertanyaan</h3>
+                    {manualQuestions.map((q, qIdx) => (
+                      <div key={qIdx} className="p-4 bg-brand-cream/30 rounded-2xl border border-brand-navy/5 space-y-4 relative">
+                        <button 
+                          onClick={() => removeManualQuestion(qIdx)}
+                          className="absolute top-4 right-4 text-brand-navy/20 hover:text-red-500 transition-colors"
+                          disabled={manualQuestions.length === 1}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                        <div className="space-y-2 pr-8">
+                          <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Pertanyaan {qIdx + 1}</label>
+                          <input 
+                            type="text" 
+                            value={q.question}
+                            onChange={(e) => updateManualQuestion(qIdx, "question", e.target.value)}
+                            placeholder="Tulis pertanyaan..."
+                            className="w-full p-3 bg-white border-2 border-transparent rounded-xl focus:border-brand-orange outline-none transition-all font-bold text-brand-navy text-sm"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Pilihan Jawaban (Pilih yang benar)</label>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                            {q.options.map((opt: string, oIdx: number) => (
+                              <div key={oIdx} className="flex items-center gap-2">
+                                <input 
+                                  type="radio" 
+                                  name={`correct-${qIdx}`} 
+                                  checked={q.correctAnswerIndex === oIdx}
+                                  onChange={() => updateManualQuestion(qIdx, "correctAnswerIndex", oIdx)}
+                                  className="w-4 h-4 text-brand-orange focus:ring-brand-orange"
+                                />
+                                <input 
+                                  type="text" 
+                                  value={opt}
+                                  onChange={(e) => updateManualOption(qIdx, oIdx, e.target.value)}
+                                  disabled={manualQuizType === "true_false"}
+                                  placeholder={`Pilihan ${oIdx + 1}`}
+                                  className="flex-1 p-2 bg-white border-2 border-transparent rounded-lg focus:border-brand-orange outline-none transition-all font-medium text-brand-navy text-xs disabled:opacity-50"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    <button 
+                      onClick={addManualQuestion}
+                      className="w-full py-3 border-2 border-dashed border-brand-navy/20 rounded-2xl text-brand-navy/40 font-black text-sm hover:border-brand-orange hover:text-brand-orange transition-colors flex items-center justify-center gap-2"
+                    >
+                      <Plus className="w-4 h-4" /> Tambah Pertanyaan
+                    </button>
+                  </div>
+
+                  <button 
+                    onClick={saveManualQuiz}
+                    disabled={isSavingManual || !manualQuizTitle}
+                    className="w-full bg-brand-navy text-white font-black text-base md:text-lg py-4 md:py-5 rounded-2xl hover:bg-brand-black hover:shadow-xl hover:shadow-brand-navy/20 transition-all disabled:opacity-50 flex justify-center items-center gap-3 active:scale-[0.98]"
+                  >
+                    {isSavingManual ? "Menyimpan..." : "Simpan Kuis Manual"}
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* My Quizzes */}
+            <section className="bg-white p-6 md:p-8 rounded-[40px] shadow-sm border border-brand-navy/5">
+              <div className="flex items-center justify-between mb-6 md:mb-8">
+                <h2 className="text-xl md:text-2xl font-black text-brand-navy flex items-center gap-3 tracking-tight">
+                  <BookOpen className="w-6 h-6 md:w-7 md:h-7 text-brand-orange" />
+                  Koleksi Kuis
+                </h2>
+                <span className="bg-brand-cream text-brand-navy/60 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest">{quizzes.length} Kuis</span>
+              </div>
+
+              {quizzes.length === 0 ? (
+                <div className="text-center py-12 md:py-16 bg-brand-cream/30 rounded-[32px] border-2 border-dashed border-brand-navy/10">
+                  <BookOpen className="w-10 h-10 md:w-12 md:h-12 text-brand-navy/20 mx-auto mb-4" />
+                  <p className="text-brand-navy/40 text-sm font-bold">Belum ada kuis. Mulai dengan AI!</p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {quizzes.map(quiz => (
+                    <div key={quiz.id} className="group p-5 md:p-6 bg-white border-2 border-brand-navy/5 rounded-3xl hover:border-brand-orange hover:shadow-xl hover:shadow-brand-orange/5 transition-all relative">
+                        <button 
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteQuiz(quiz.id);
+                          }}
+                          className={`absolute top-4 right-4 p-2 rounded-xl transition-all z-20 ${
+                            deletingQuizId === quiz.id 
+                              ? "bg-red-500 text-white shadow-lg shadow-red-500/20 scale-110" 
+                              : "text-brand-navy/10 hover:text-red-500"
+                          }`}
+                          title={deletingQuizId === quiz.id ? "Klik lagi untuk konfirmasi" : "Hapus Kuis"}
+                        >
+                          {deletingQuizId === quiz.id ? (
+                            <span className="text-[8px] font-black uppercase px-1">Yakin?</span>
+                          ) : (
+                            <Trash2 className="w-4 h-4" />
+                          )}
+                        </button>
+                      <div className="mb-4 md:mb-6 pr-8">
+                        <h3 className="font-black text-lg md:text-xl text-brand-navy mb-1 group-hover:text-brand-orange transition-colors line-clamp-1">{quiz.title}</h3>
+                        <p className="text-[10px] text-brand-navy/40 font-black uppercase tracking-widest mb-1">
+                          {quiz.questions.length} Pertanyaan • {quiz.quizType === "true_false" ? "Benar/Salah" : quiz.quizType === "duck_hunt" ? "Duck Hunt" : quiz.quizType === "hidden_word" ? "Kata Tersembunyi" : "Pilihan Ganda"}
+                        </p>
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        <button 
+                          onClick={() => setViewingQuiz(quiz)}
+                          className="w-full bg-brand-orange text-white py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 hover:bg-brand-orange/90 transition-colors shadow-lg shadow-brand-orange/20 active:scale-95"
+                        >
+                          <Eye className="w-4 h-4" />
+                          Lihat Soal
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {mainTab === "tugas" && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Create Assignment */}
+            <section className="bg-white p-6 md:p-8 rounded-[40px] shadow-sm border border-brand-navy/5">
+              <div className="flex items-center gap-3 mb-6">
+                <FileText className="w-6 h-6 md:w-7 md:h-7 text-brand-orange" />
+                <h2 className="text-xl md:text-2xl font-black text-brand-navy tracking-tight">Buat Tugas Baru</h2>
+              </div>
+              <form onSubmit={createAssignment} className="space-y-4">
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Judul Tugas</label>
+                  <input 
+                    type="text" 
+                    required
+                    value={newAssignment.title}
+                    onChange={(e) => setNewAssignment({...newAssignment, title: e.target.value})}
+                    placeholder="misal: Merangkum Bab 1"
+                    className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Deskripsi / Instruksi</label>
+                  <textarea 
+                    required
+                    value={newAssignment.description}
+                    onChange={(e) => setNewAssignment({...newAssignment, description: e.target.value})}
+                    placeholder="Tuliskan instruksi tugas dengan jelas..."
+                    className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm min-h-[100px]"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Untuk Kelas</label>
+                    <select 
+                      required
+                      value={newAssignment.targetClass}
+                      onChange={(e) => setNewAssignment({...newAssignment, targetClass: e.target.value})}
+                      className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm cursor-pointer appearance-none"
+                    >
+                      <option value="" disabled>Pilih Kelas</option>
+                      <option value="Semua Kelas">Semua Kelas</option>
+                      {["7A", "7B", "7C", "8A", "8B", "8C", "9A", "9B", "9C"].map(cls => (
+                        <option key={cls} value={cls}>Kelas {cls}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Batas Waktu (Opsional)</label>
+                    <input 
+                      type="date" 
+                      value={newAssignment.deadline}
+                      onChange={(e) => setNewAssignment({...newAssignment, deadline: e.target.value})}
+                      className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm"
+                    />
+                  </div>
+                </div>
+                <button 
+                  type="submit"
+                  disabled={isCreatingAssignment || !newAssignment.title || !newAssignment.targetClass}
+                  className="w-full bg-brand-navy text-white font-black text-base py-4 rounded-2xl hover:bg-brand-black transition-all disabled:opacity-50 mt-4"
+                >
+                  {isCreatingAssignment ? "Menyimpan..." : "Berikan Tugas"}
+                </button>
+              </form>
+            </section>
+
+            {/* List Assignments */}
+            <section className="bg-white p-6 md:p-8 rounded-[40px] shadow-sm border border-brand-navy/5">
+              <div className="flex items-center justify-between mb-6 md:mb-8">
+                <h2 className="text-xl md:text-2xl font-black text-brand-navy flex items-center gap-3 tracking-tight">
+                  <FileText className="w-6 h-6 md:w-7 md:h-7 text-brand-orange" />
+                  Daftar Tugas
+                </h2>
+              </div>
+              {assignments.length === 0 ? (
+                <p className="text-brand-navy/40 text-center py-8 text-sm font-bold">Belum ada tugas yang diberikan.</p>
+              ) : (
+                <div className="space-y-4">
+                  {assignments.map(asg => (
+                    <div key={asg.id} className="p-5 bg-brand-cream/50 rounded-3xl border border-transparent hover:border-brand-orange/20 transition-all">
+                      <div className="flex justify-between items-start mb-2">
+                        <span className="px-2 py-1 bg-brand-orange/10 text-brand-orange text-[10px] font-black uppercase tracking-widest rounded-md">
+                          {asg.targetClass}
+                        </span>
+                        {asg.deadline && (
+                          <span className="text-[10px] font-bold text-red-500 uppercase tracking-widest">
+                            Deadline: {asg.deadline.toDate().toLocaleDateString("id-ID")}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-black text-brand-navy text-lg mb-1">{asg.title}</h3>
+                      <p className="text-xs text-brand-navy/60 font-medium line-clamp-2">{asg.description}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {mainTab === "materi" && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Create Material */}
+            <section className="bg-white p-6 md:p-8 rounded-[40px] shadow-sm border border-brand-navy/5">
+              <div className="flex items-center gap-3 mb-6">
+                <BookOpen className="w-6 h-6 md:w-7 md:h-7 text-brand-orange" />
+                <h2 className="text-xl md:text-2xl font-black text-brand-navy tracking-tight">Tambah Materi</h2>
+              </div>
+              <form onSubmit={createMaterial} className="space-y-4">
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Judul Materi</label>
+                  <input 
+                    type="text" 
+                    required
+                    value={newMaterial.title}
+                    onChange={(e) => setNewMaterial({...newMaterial, title: e.target.value})}
+                    placeholder="misal: Sistem Tata Surya"
+                    className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Deskripsi Singkat</label>
+                  <input 
+                    type="text" 
+                    value={newMaterial.description}
+                    onChange={(e) => setNewMaterial({...newMaterial, description: e.target.value})}
+                    placeholder="Penjelasan singkat tentang materi ini..."
+                    className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Jenis Materi</label>
+                  <select 
+                    value={newMaterial.type}
+                    onChange={(e) => setNewMaterial({...newMaterial, type: e.target.value})}
+                    className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm cursor-pointer appearance-none"
+                  >
+                    <option value="text">Teks / Artikel</option>
+                    <option value="link">Tautan (Google Drive, YouTube, dll)</option>
+                  </select>
+                </div>
+                
+                {newMaterial.type === "text" ? (
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Isi Materi</label>
+                    <textarea 
+                      required
+                      value={newMaterial.content}
+                      onChange={(e) => setNewMaterial({...newMaterial, content: e.target.value})}
+                      placeholder="Tuliskan isi materi di sini..."
+                      className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm min-h-[150px]"
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest ml-1">Tautan (URL)</label>
+                    <input 
+                      type="url" 
+                      required
+                      value={newMaterial.link}
+                      onChange={(e) => setNewMaterial({...newMaterial, link: e.target.value})}
+                      placeholder="https://..."
+                      className="w-full p-4 bg-brand-cream/50 border-2 border-transparent rounded-2xl focus:border-brand-orange focus:bg-white outline-none transition-all font-bold text-brand-navy text-sm"
+                    />
+                  </div>
+                )}
+                
+                <button 
+                  type="submit"
+                  disabled={isCreatingMaterial || !newMaterial.title}
+                  className="w-full bg-brand-navy text-white font-black text-base py-4 rounded-2xl hover:bg-brand-black transition-all disabled:opacity-50 mt-4"
+                >
+                  {isCreatingMaterial ? "Menyimpan..." : "Bagikan Materi"}
+                </button>
+              </form>
+            </section>
+
+            {/* List Materials */}
+            <section className="bg-white p-6 md:p-8 rounded-[40px] shadow-sm border border-brand-navy/5">
+              <div className="flex items-center justify-between mb-6 md:mb-8">
+                <h2 className="text-xl md:text-2xl font-black text-brand-navy flex items-center gap-3 tracking-tight">
+                  <BookOpen className="w-6 h-6 md:w-7 md:h-7 text-brand-orange" />
+                  Daftar Materi
+                </h2>
+              </div>
+              {materials.length === 0 ? (
+                <p className="text-brand-navy/40 text-center py-8 text-sm font-bold">Belum ada materi yang dibagikan.</p>
+              ) : (
+                <div className="space-y-4">
+                  {materials.map(mat => (
+                    <div key={mat.id} className="p-5 bg-brand-cream/50 rounded-3xl border border-transparent hover:border-brand-orange/20 transition-all">
+                      <div className="flex items-center gap-2 mb-2">
+                        {mat.type === "link" ? <LinkIcon className="w-4 h-4 text-brand-orange" /> : <FileText className="w-4 h-4 text-brand-orange" />}
+                        <span className="text-[10px] font-black text-brand-navy/40 uppercase tracking-widest">
+                          {mat.type === "link" ? "Tautan" : "Artikel"}
+                        </span>
+                      </div>
+                      <h3 className="font-black text-brand-navy text-lg mb-1">{mat.title}</h3>
+                      <p className="text-xs text-brand-navy/60 font-medium line-clamp-2 mb-3">{mat.description}</p>
+                      {mat.type === "link" && (
+                        <a href={mat.fileUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-black text-brand-orange hover:underline">
+                          Buka Tautan &rarr;
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Navigation */}
+      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-brand-navy/10 flex justify-around items-center p-4 pb-safe z-50 shadow-[0_-10px_40px_rgba(0,0,0,0.05)] rounded-t-3xl md:hidden">
+        <button
+          onClick={() => setMainTab("beranda")}
+          className={`flex flex-col items-center gap-1 transition-colors ${mainTab === "beranda" ? "text-brand-orange" : "text-brand-navy/40 hover:text-brand-navy/60"}`}
+        >
+          <Home className={`w-6 h-6 ${mainTab === "beranda" ? "fill-current" : ""}`} />
+          <span className="text-[10px] font-black uppercase tracking-widest">Beranda</span>
+        </button>
+        <button
+          onClick={() => setMainTab("kuis")}
+          className={`flex flex-col items-center gap-1 transition-colors ${mainTab === "kuis" ? "text-brand-orange" : "text-brand-navy/40 hover:text-brand-navy/60"}`}
+        >
+          <Play className={`w-6 h-6 ${mainTab === "kuis" ? "fill-current" : ""}`} />
+          <span className="text-[10px] font-black uppercase tracking-widest">Kuis</span>
+        </button>
+        <button
+          onClick={() => setMainTab("tugas")}
+          className={`flex flex-col items-center gap-1 transition-colors ${mainTab === "tugas" ? "text-brand-orange" : "text-brand-navy/40 hover:text-brand-navy/60"}`}
+        >
+          <FileText className={`w-6 h-6 ${mainTab === "tugas" ? "fill-current" : ""}`} />
+          <span className="text-[10px] font-black uppercase tracking-widest">Tugas</span>
+        </button>
+        <button
+          onClick={() => setMainTab("materi")}
+          className={`flex flex-col items-center gap-1 transition-colors ${mainTab === "materi" ? "text-brand-orange" : "text-brand-navy/40 hover:text-brand-navy/60"}`}
+        >
+          <BookOpen className={`w-6 h-6 ${mainTab === "materi" ? "fill-current" : ""}`} />
+          <span className="text-[10px] font-black uppercase tracking-widest">Materi</span>
+        </button>
+      </nav>
+
+      {/* Desktop Navigation (Optional, can be placed in header or sidebar) */}
+      <div className="hidden md:flex fixed bottom-6 left-1/2 -translate-x-1/2 bg-white border border-brand-navy/10 rounded-full shadow-xl px-6 py-3 gap-8 z-50">
+        <button
+          onClick={() => setMainTab("beranda")}
+          className={`flex items-center gap-2 transition-colors ${mainTab === "beranda" ? "text-brand-orange" : "text-brand-navy/40 hover:text-brand-navy/60"}`}
+        >
+          <Home className={`w-5 h-5 ${mainTab === "beranda" ? "fill-current" : ""}`} />
+          <span className="text-xs font-black uppercase tracking-widest">Beranda</span>
+        </button>
+        <button
+          onClick={() => setMainTab("kuis")}
+          className={`flex items-center gap-2 transition-colors ${mainTab === "kuis" ? "text-brand-orange" : "text-brand-navy/40 hover:text-brand-navy/60"}`}
+        >
+          <Play className={`w-5 h-5 ${mainTab === "kuis" ? "fill-current" : ""}`} />
+          <span className="text-xs font-black uppercase tracking-widest">Kuis</span>
+        </button>
+        <button
+          onClick={() => setMainTab("tugas")}
+          className={`flex items-center gap-2 transition-colors ${mainTab === "tugas" ? "text-brand-orange" : "text-brand-navy/40 hover:text-brand-navy/60"}`}
+        >
+          <FileText className={`w-5 h-5 ${mainTab === "tugas" ? "fill-current" : ""}`} />
+          <span className="text-xs font-black uppercase tracking-widest">Tugas</span>
+        </button>
+        <button
+          onClick={() => setMainTab("materi")}
+          className={`flex items-center gap-2 transition-colors ${mainTab === "materi" ? "text-brand-orange" : "text-brand-navy/40 hover:text-brand-navy/60"}`}
+        >
+          <BookOpen className={`w-5 h-5 ${mainTab === "materi" ? "fill-current" : ""}`} />
+          <span className="text-xs font-black uppercase tracking-widest">Materi</span>
+        </button>
       </div>
 
       {/* Room Leaderboard Modal */}
@@ -517,7 +1153,10 @@ export default function GuruDashboard() {
                 </div>
               </div>
               <button 
-                onClick={() => setViewingRoom(null)}
+                onClick={() => {
+                  setViewingRoom(null);
+                  setRoomLeaderboard([]);
+                }}
                 className="p-3 bg-white rounded-2xl text-brand-navy/20 hover:text-brand-orange transition-all shadow-sm"
               >
                 <X className="w-6 h-6" />
