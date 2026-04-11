@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adminAuth } from '@/lib/firebase-admin';
 
-const ADMIN_EMAIL = "irfandwi.hs@gmail.com"; "smpnwedikrenova@gmail.com";
+const ADMIN_EMAIL = "smpnwedikrenova@gmail.com"
 
 export async function POST(request: Request) {
   try {

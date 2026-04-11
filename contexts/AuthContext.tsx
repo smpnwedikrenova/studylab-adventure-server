@@ -6,7 +6,7 @@ import { doc, getDoc, setDoc, updateDoc, increment } from "firebase/firestore";
 import { auth, db, googleProvider } from "@/lib/firebase";
 import { useRouter, usePathname } from "next/navigation";
 
-const ADMIN_EMAILS = ["irfandwi.hs@gmail.com", "smpnwedikrenova@gmail.com"];
+const ADMIN_EMAILS = [ "smpnwedikrenova@gmail.com"];
 
 export type Role = "Guru" | "Siswa" | "Admin" | null;
 
