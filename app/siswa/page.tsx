@@ -235,6 +235,7 @@ export default function SiswaDashboard() {
     return () => {
       unsubscribers.forEach((unsub) => unsub());
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userData?.uid, userData?.studentClass])
 
   const xp = userData?.xp || 0;
