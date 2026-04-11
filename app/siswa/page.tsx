@@ -10,6 +10,7 @@ import StudentOnboardingModal from "@/components/StudentOnboardingModal";
 import Avatar from "@/components/Avatar";
 import { motion, AnimatePresence } from "motion/react";
 import Shop from "@/components/Shop";
+import { showNotification } from "@/lib/notifications";
 
 interface Material {
   id: string;
@@ -163,7 +164,6 @@ export default function SiswaDashboard() {
             
             // If created less than 5 seconds ago, it's a new assignment
             if (timeDiff < 5000 && timeDiff >= 0) {
-              const { showNotification } = await import("@/lib/notifications");
               showNotification(`📝 Tugas baru: ${latestAssignment.title}`, "info");
             }
           }
