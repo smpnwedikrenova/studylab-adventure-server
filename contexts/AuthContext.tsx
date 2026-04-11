@@ -6,6 +6,8 @@ import { doc, getDoc, setDoc, updateDoc, increment } from "firebase/firestore";
 import { auth, db, googleProvider } from "@/lib/firebase";
 import { useRouter, usePathname } from "next/navigation";
 
+const ADMIN_EMAILS = ["irfandwi.hs@gmail.com", "smpnwedikrenova@gmail.com"];
+
 export type Role = "Guru" | "Siswa" | "Admin" | null;
 
 interface UserData {
@@ -51,13 +53,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         const userDocRef = doc(db, "users", currentUser.uid);
         const userDoc = await getDoc(userDocRef);
         
+        // Check if email is admin
+        const isAdminEmail = ADMIN_EMAILS.includes(currentUser.email || '');
+        
         if (userDoc.exists()) {
           const data = userDoc.data() as UserData;
           setUserData(data);
           if (!data.role && pathname !== "/onboarding") {
             router.push("/onboarding");
           } else if (data.role && (pathname === "/" || pathname === "/onboarding")) {
-            router.push(data.role === "Guru" ? "/guru" : "/siswa");
+            if (data.role === "Admin") {
+              router.push("/admin-rahasia");
+            } else {
+              router.push(data.role === "Guru" ? "/guru" : "/siswa");
+            }
           }
         } else {
           // New user, create empty doc
@@ -65,7 +74,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             uid: currentUser.uid,
             email: currentUser.email,
             displayName: currentUser.displayName,
-            role: null,
+            role: isAdminEmail ? "Admin" : null,
             xp: 0,
             diamonds: 0,
             quizzesPlayed: 0,
@@ -74,7 +83,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           await setDoc(userDocRef, newUserData);
           setUserData(newUserData);
           if (pathname !== "/onboarding") {
-            router.push("/onboarding");
+            if (isAdminEmail) {
+              router.push("/admin-rahasia");
+            } else {
+              router.push("/onboarding");
+            }
           }
         }
       } else {
